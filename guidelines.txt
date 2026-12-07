@@ -1,0 +1,27 @@
+Background
+
+FinanceBench (https://github.com/patronus-ai/financebench) is a benchmark for question answering over real financial documents (10-Ks, earnings reports, etc.). Questions require locating and extracting specific facts — revenue figures, ratios, dates — from dense PDFs.
+
+Task
+
+Here you can find a list of sample financial PDFs and a list of questions: FinanceBench. Build a QA system that answers each question using the provided documents.
+
+You have full freedom over your approach: how you parse the PDFs, how you chunk and index them, what retrieval method you use, which LLM you call, and how you prompt it. 
+You can also choose to implement your own ideas or try to reproduce a reference paper. Use whatever API or tools you prefer.
+
+For each question, your system should produce:
+- An answer to the question
+- A provenance indicating where in the document the answer came from (page number plus the retrieved passage/table whenever possible). Your QA system should be able to locate the supporting evidence automatically.
+
+Deliverable
+
+A short document (1–2 pages) covering:
+- Your system design (parsing, retrieval, generation — at a high level)
+- Your answers to each question with provenance
+- What worked, what didn't, and what you'd change with more time
+
+You are encouraged to attach your code (GitHub link or zip), but it is not required.
+
+
+
+
