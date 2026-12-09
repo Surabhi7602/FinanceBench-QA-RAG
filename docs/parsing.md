@@ -1,15 +1,9 @@
-# FinanceBench QA system
+# Parsing and chunking
 
 Retrieval-augmented question answering over the FinanceBench open-source set (150 questions, 84 filings).
 Each answer comes with provenance: filing, page number, and the retrieved passage/table.
 
-```
-python -m venv ../.venv && ../.venv/bin/pip install -r requirements.txt
-../.venv/bin/python parse.py          # Part 1: PDFs -> chunks   (~15-25 min, cached afterwards)
-../.venv/bin/python check_parse.py    # Part 1: validate chunks against gold evidence
-```
-
-Expects the FinanceBench repo cloned next to this folder as `../financebench-main`.
+Parsing and chunking details (`qa_system/parse.py`, `qa_system/check_parse.py`). Setup and the full pipeline are in the [top-level README](../README.md).
 
 ## Part 1 - Parsing and chunking (`parse.py`)
 
@@ -68,7 +62,7 @@ Known limits: the gold `evidence_text` often runs words together (`netcashprovid
 which are removed on purpose. Some PDFs have letter-spacing artifacts (`Cash Flow s`) that are present in
 the PDF text layer itself.
 
-**Results (84 filings, final run, ~17 min on 8 workers):** 71,828 chunks (63,664 text, 8,164 table), median
-69 words per chunk; 100% of chunks have a section path and 98.5% of tables a title; 0.5% of tables flagged
-lossy (raw text kept). Gold evidence: every gold page has chunks; `page_cov` 0.979, `best_cov` 0.848,
-`num_recall` 0.995 (metrics-generated 0.987, the others 1.000).
+**Results (84 filings, final parse with column-header recovery, ~14 min):** 71,014 chunks (62,833 text,
+8,181 table). Column-header recovery: unruled headers printed above PyMuPDF's ruled table area are assigned
+to the value columns they sit over, so tables without column labels fell from 1,415 to 71 (on gold pages
+from 58 to 2). Gold evidence: every gold page has chunks; `page_cov` 0.979, `best_cov` 0.870, `num_recall` 0.995.

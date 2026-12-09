@@ -4,160 +4,154 @@
 \usepackage{lmodern}
 \usepackage{microtype}
 \usepackage{booktabs}
-\usepackage{longtable}
 \usepackage{array}
 \usepackage{xcolor}
 \usepackage{enumitem}
-\usepackage[hidelinks]{hyperref}
-\definecolor{ok}{HTML}{1B7F3B}
-\definecolor{bad}{HTML}{B3261E}
-\definecolor{ref}{HTML}{8A6D00}
+\usepackage[colorlinks,urlcolor=blue!60!black,linkcolor=black,citecolor=black]{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
 \setlist{nosep,leftmargin=1.2em}
 \setlength{\parskip}{2pt}
 \setlength{\parindent}{0pt}
 \newcommand{\sect}[1]{\vspace{4pt}{\large\bfseries #1}\par\vspace{2pt}}
+% Google Sheet with all answers and provenance (uploaded from answers_with_provenance.xlsx).
+\newcommand{\sheeturl}{https://docs.google.com/spreadsheets/d/1Jfd6Go-rDjJSjJdBBBsv9IoRQUYuXXAzMINHnVC_ukI}
 
 \begin{document}
 
 {\LARGE\bfseries FinanceBench QA with Provenance}\par\vspace{2pt}
-{\large Table-aware parsing, hybrid retrieval with query expansion, and verified generation}\par
-\vspace{2pt}
-{\small Free, open models only: answers by Qwen3-32B served with vLLM on Georgia Tech PACE ICE (one H100/H200);
-graded by gpt-oss-120b. Code: \texttt{qa\_system/} (attached). All 150 answers with provenance: Appendix A and
-\texttt{answers\_with\_provenance.csv}.}
+{\large Table-aware parsing, hybrid retrieval with query expansion, and verified generation}\par\vspace{3pt}
+{\small Free, open models only: answers by Qwen3-32B served with vLLM on Georgia Tech PACE ICE (one H100/H200), graded by
+gpt-oss-120b. Code: \url{https://github.com/Surabhi7602/FinanceBench-QA-RAG}.}
 
 \vspace{4pt}
-\textbf{Result.} On the 150 open-source questions the system answers \textbf{68.7\%} correctly (judged; 103/150),
-refuses 4.7\%, and \textbf{56.7\%} of answers are both correct \emph{and} cite a gold evidence page. A gold page
-reaches the LLM's context for 82\% of questions. A first end-to-end version scored 55.3\%; the changes
-in between are described below.
+\fbox{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\small
+\textbf{Answers with provenance for all 150 questions:} \href{\sheeturl}{Google Sheet} (\url{\sheeturl}).
+One row per question: our answer, the cited PDF page(s) with a link that opens the filing at that page, the section and full
+supporting passage or table, the gold answer and page(s), the judge's label and the automatic-check flags.}}
+
+\vspace{3pt}
+\textbf{Result.} On the 150 open-source FinanceBench questions the system answers \textbf{68.7\%} correctly (103/150; 4.7\%
+refusals), and \textbf{56.7\%} are both correct and cite a gold evidence page. A gold page is among the 8 passages
+the LLM reads for 82\% of questions. A first end-to-end version scored 55.3\% (the gain is significant: paired bootstrap, $p<.001$).
 
 \sect{1\quad System design}
-\textbf{Scope.} Each question names one filing, so each of the 84 referenced PDFs gets its own index and a question
-searches only its filing.
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize, node distance=3.5mm and 3.5mm,
+  box/.style={draw, rounded corners=2pt, fill=blue!6, align=center, inner sep=2.5pt, minimum height=8mm},
+  lib/.style={box, fill=gray!12}, >={Stealth[length=1.6mm]}]
+\node[lib] (pdf) {84 filing PDFs};
+\node[box, right=of pdf] (parse) {Parse (PyMuPDF)\\tables + header recovery};
+\node[box, right=of parse] (chunk) {Page-anchored chunks\\+ section path};
+\node[box, right=of chunk] (q) {Queries: question,\\metric rewrite, HyDE};
+\node[lib, right=of q, yshift=4.5mm] (bm) {BM25 (bm25s)};
+\node[lib, right=of q, yshift=-4.5mm] (de) {Dense (bge-base)};
+\node[box, right=of bm, yshift=-4.5mm] (rrf) {RRF\\$k{=}60$};
+\node[lib, below=6mm of rrf] (rr) {Rerank top 50\\(bge-reranker-v2-m3)};
+\node[box, left=of rr] (fin) {Final RRF\\(rerank, BM25, dense)};
+\node[lib, left=of fin] (llm) {Qwen3-32B (vLLM)\\JSON schema, top 8 [C1--C8]};
+\node[box, left=of llm] (chk) {Code checks: formula,\\inputs, units, sources};
+\node[box, left=of chk, fill=green!8] (out) {Answer +\\page, section, passage};
+\draw[->] (pdf)--(parse); \draw[->] (parse)--(chunk); \draw[->] (chunk)--(q);
+\draw[->] (q)--(bm); \draw[->] (q)--(de); \draw[->] (bm)--(rrf); \draw[->] (de)--(rrf);
+\draw[->] (rrf)--(rr); \draw[->] (rr)--(fin); \draw[->] (fin)--(llm); \draw[->] (llm)--(chk); \draw[->] (chk)--(out);
+\end{tikzpicture}\\[1pt]
+{\footnotesize\textbf{Figure 1.} Pipeline. Blue: our code; grey: existing libraries or pretrained models.}
+\end{center}
+\vspace{-6pt}
+\textbf{Parsing.} PyMuPDF reads each page with positions and fonts. Tables are detected, cleaned (\$ and \% fragments
+merged into their numbers, split columns merged) and stored as Markdown with their title and units; long tables are split
+with the header row repeated. PyMuPDF finds tables by their ruling lines, so column headers printed above the ruled area
+were lost (22\% of tables had no column labels); a header-recovery step assigns the lines just above a table to the
+value columns they sit over, leaving 71 of 8{,}181 tables unlabeled. Text becomes 40--300 word chunks that never cross a page,
+so every chunk has one exact page, and each carries its section path (10-K item, statement or note title).
+99.5\% of the numbers in the gold evidence appear in our chunks.
 
-\textbf{Parsing (PyMuPDF).} Pages are read with positions and font flags. Tables are detected with
-\texttt{find\_tables}, cleaned (\$ and \% fragments merged into their numbers, empty and split columns merged, the label column never
-merged so years stay above their values) and written as Markdown with their title and units; long tables are split
-with the header row repeated in every part. PyMuPDF finds tables by their ruling lines, so column headers printed
-\emph{above} the ruled area were lost (22\% of tables had no column labels). A header-recovery step assigns the short
-lines just above a table to the value column they sit over (``Employee Costs'', ``August 29, 2021''), which cut
-unlabeled tables from 1{,}415 to 71. Text lines inside tables are dropped (each number is stored once; if a table
-lost a number, its raw text is kept as well). Text is chunked into 40--300 word passages that never cross a page, so every chunk has
-one exact page, and each chunk carries a section path (10-K Item ::: subheading). Checked against the gold evidence:
-99.5\% of gold-evidence numbers appear in our chunks; 71{,}014 chunks (8{,}181 tables).
+\textbf{Retrieval.} Each question searches only its own filing. BM25 (finance-aware tokenizer: 1{,}577$\to$1577,
+FY2018 kept whole) and dense retrieval (\texttt{bge-base-en-v1.5}) are run for the question and two expansions: a
+\emph{metric dictionary} that turns a metric into the statements and line items of its formula (``quick ratio'' $\to$
+current assets, inventories, current liabilities), and \emph{HyDE}, a short filing-style passage the LLM writes for the question
+(numbers masked; it never sees the documents). All rankings are fused with reciprocal rank fusion, the top 50 are rescored
+by the cross-encoder \texttt{bge-reranker-v2-m3}, and the reranker counts as one vote in a final fusion with BM25 and dense.
 
-\textbf{Retrieval.} Chunks are indexed with a ``section \textbar{} table title \textbar{} units'' prefix.
-(1)~BM25 (\texttt{bm25s}) with a finance tokenizer (1{,}577\,$\to$\,1577; FY2018 and 10-K kept whole; finance words
-such as \emph{net, total, per} are not stopwords). (2)~Dense \texttt{bge-base-en-v1.5} (512 tokens, fp16).
-(3)~\emph{Query expansion}: a metric dictionary maps metrics to the statements and line items of their formula (``quick ratio''
-$\to$ a balance-sheet sub-query), and \emph{HyDE}: Qwen3 writes a short filing-style passage that would answer the
-question (numbers replaced by X; it never sees any document text) and [question + passage] is one more query.
-All queries' BM25 and dense rankings are fused with RRF ($k{=}60$); the top 50 are rescored by the cross-encoder
-\texttt{bge-reranker-v2-m3} \emph{against the original question}, and the final ranking is RRF(reranker, BM25, dense).
+\textbf{Generation and provenance.} The top 8 chunks are shown to Qwen3-32B as blocks [C1]--[C8]. A JSON schema enforced by vLLM
+makes it return the answer, the numeric inputs it used (value, unit, source block, verbatim quote), a formula, its citations and a
+confidence; the source fields can only name the shown blocks. Code, not the model, then evaluates the formula, checks that every
+input appears in its cited block and that the stated answer matches the formula (unit and rounding aware), and flags
+disagreements. Provenance is the cited blocks' PDF page, section and text. Correctness is graded by gpt-oss-120b against the gold
+answer (correct / incorrect / refusal); it agrees with an exact numeric match on 51 of 52 single-number questions.
 
-\textbf{Generation.} The top 8 chunks (split tables reassembled, $\le$28k characters) are shown to Qwen3-32B as blocks
-[C1]--[C8]. A JSON schema enforced by vLLM requires: answer, reasoning, the numeric \emph{inputs} (value, unit,
-\texttt{source} restricted to the shown block ids, verbatim quote), a \emph{formula} over the inputs, citations and
-confidence. Python evaluates the formula (safe AST evaluator), checks every input value appears in its cited block,
-and checks the stated answer agrees with the formula (unit and rounding aware). It replaces the answer only when the
-answer is a single figure and all inputs are verified, and otherwise flags it. Field-length limits and whitespace-free JSON stop repetition loops; a broken reply
-is salvaged or re-asked in plain text. \textbf{Provenance} = the cited blocks' PDF pages, section, chunk ids and text.
-
-\textbf{Evaluation.} Retrieval: page-level Recall@$k$/MRR against the gold evidence pages. Answers:
-gpt-oss-120b (a different model family from the answerer) labels each answer \emph{correct / incorrect / refusal}
-against the gold answer, as in FinanceBench's human grading. It agrees with a deterministic numeric match on 51/52
-single-number questions (its one slip was lenient: 7.8\% accepted for 7.9\%).
-
-\sect{2\quad Results}
-{\setlength{\tabcolsep}{3.5pt}%
-\begin{minipage}[t]{0.51\linewidth}\small
-\textbf{Table 1.} Retrieval (page level, 150 questions).\\[2pt]
+{\small\setlength{\tabcolsep}{4pt}
+\begin{center}
 \begin{tabular}{@{}lccccc@{}}
 \toprule
-Run & R@1 & R@3 & R@5 & R@10 & MRR\\\midrule
-BM25 & .200 & .413 & .500 & .620 & .345\\
-Dense (bge) & .247 & .440 & .587 & .727 & .395\\
-RRF(BM25, dense) & .300 & .493 & .627 & .727 & .440\\
-+ reranker vote & .340 & .540 & .660 & .753 & .479\\
-+ metric rewriting & \textbf{.400} & .633 & .747 & .853 & .553\\
-\quad (before header fix) & .347 & .567 & .707 & .827 & .500\\
-+ HyDE (final) & .393 & \textbf{.687} & \textbf{.787} & \textbf{.860} & \textbf{.568}\\\bottomrule
-\end{tabular}\\[2pt]
-{\footnotesize R@5 by type, final: domain .64, metrics .96, novel .76.}
-\end{minipage}\hfill
-\begin{minipage}[t]{0.47\linewidth}\small
-\textbf{Table 2.} Answers (judged by gpt-oss-120b).\\[2pt]
+Retrieval (page level) & R@1 & R@5 & R@10 & MRR & $p$ (R@5)\\\midrule
+BM25 & .200 & .500 & .620 & .345 & \\
+RRF(BM25, dense) & .300 & .627 & .727 & .440 & .003\\
++ reranker vote & .340 & .660 & .753 & .479 & .196\\
++ metric rewriting & .400 & .747 & .853 & .553 & $<$.001\\
++ HyDE (final) & .393 & \textbf{.787} & \textbf{.860} & \textbf{.568} & .109\\\bottomrule
+\end{tabular}\hspace{1.5em}
 \begin{tabular}{@{}lcc@{}}
 \toprule
- & First version & Final\\\midrule
-Accuracy & 55.3\% & \textbf{68.7\%}\\
-\quad domain / metrics / novel & 48 / 64 / 54 & 58 / \textbf{82} / 66\\
+Answers & First & Final\\\midrule
+Correct & 55.3\% & \textbf{68.7\%}\\
 Refusal & 16.0\% & 4.7\%\\
-Gold page in LLM context & 74.7\% & 82.0\%\\
+Gold page in context & 74.7\% & 82.0\%\\
 Cites a gold page & 51.3\% & 70.0\%\\
-Cites all gold pages$^\dagger$ & 28.6\% & 48.6\%\\
-Correct \emph{and} cites gold & 40.7\% & \textbf{56.7\%}\\\bottomrule
+Correct \& cites gold & 40.7\% & \textbf{56.7\%}\\\bottomrule
 \end{tabular}\\[2pt]
-{\footnotesize $^\dagger$35 questions with 2--3 gold pages. Final: high-confidence answers 75\% correct, low 14\%.}
-\end{minipage}}
+{\footnotesize $p$: paired bootstrap (10,000 resamples) against the row above. Final accuracy by type: domain 58\%, metrics 82\%, novel 66\%.}
+\end{center}}
 
-\vspace{6pt}
 \noindent\begin{minipage}{\linewidth}
-\textbf{Examples} (full list in Appendix A; pages are 1-based PDF pages).\\[2pt]
+\textbf{Examples from the spreadsheet} (pages are 1-based PDF pages).\\[2pt]
 {\small
-\begin{tabular}{@{}p{3.9cm}p{4.0cm}p{6.4cm}l@{}}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.7cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{7.4cm}p{1.2cm}@{}}
 \toprule
-Question & Our answer & Provenance & Judge\\\midrule
-3M FY2018 capex (cash flow statement) & \$1,577 million & p.60, Consolidated Statement of Cash Flows: ``Purchases of property, plant and equipment (PP\&E) \textbar{} (1,577) \textbar{} \ldots'' (gold p.60) & \textcolor{ok}{correct}\\
-Nature \& purpose of AMCOR's restructuring liability, Q2 FY2023 & \$81M employee, \$2M fixed-asset, \$10M other of \$93M; mostly paid within 12 months & p.15, Note 6 -- Restructuring: ``Liability balance at December 31, 2022 \textbar{} \$81 \textbar{} \$2 \textbar{} \$10 \textbar{} \$93'' (gold p.15; gold: ``87\% employee'') & \textcolor{ok}{correct}\\
-Did American Express retain card members in 2022? & ``cannot be determined from the context'' & none: the gold sentence (p.45, ``Card Member retention remained high'') ranked 12th, outside the top 8 & \textcolor{ref}{refusal}\\\bottomrule
+Question & Our answer & Provenance (cited page, section, supporting passage) & Judge\\\midrule
+3M FY2018 capex (from the cash flow statement) & \$1,577 million & p.60, Consolidated Statement of Cash Flows: ``Purchases of property, plant and equipment (PP\&E) \textbar{} (1,577) \textbar{} \ldots'' (gold p.60) & correct\\
+Nature \& purpose of AMCOR's restructuring liability, Q2 FY2023 & \$81M employee costs, \$2M fixed assets, \$10M other, of \$93M & p.15, Note 6 -- Restructuring: ``Liability balance at December 31, 2022 \textbar{} \$81 \textbar{} \$2 \textbar{} \$10 \textbar{} \$93'' (gold p.15) & correct\\
+Did American Express retain card members in 2022? & ``cannot be determined from the context'' & none: the gold sentence (p.45, ``Card Member retention remained high'') ranked 12th, outside the top 8 & refusal\\\bottomrule
 \end{tabular}}
 \end{minipage}
 
-\vspace{4pt}
-\textbf{Cost.} Everything is free and open: answering all 150 questions takes 11.5 minutes on one H100 (plus about 8 minutes
-to load the model), HyDE 30 seconds, judging both runs under one minute on an H200; parsing, indexing and retrieval run on a laptop
-(Apple M5: parsing 14 min, embedding 5 min, retrieval with reranking about 3 min).
-
-\sect{3\quad What worked, what didn't, and what I would change}
-\textbf{Worked.}
+\sect{2\quad What worked}
 \begin{itemize}
-\item \emph{Table-aware parsing}, especially header recovery: R@5 .707$\to$.747, and statements regained their year
-columns (Costco total assets went from ``not provided'' to \$59,268M; AMCOR's restructuring table moved from rank 64 to 2).
-\item \emph{Query expansion}: the metric dictionary (+9 pts R@5) and HyDE (+4 pts; domain questions .54$\to$.64).
-\item \emph{Hybrid retrieval with the reranker as one RRF vote}: on its own the reranker pushed down number-heavy tables
-(metrics R@5 .84$\to$.76 in early runs).
-\item \emph{Constrained, checked generation}: block-id-only sources, code-side arithmetic and input checks. Flagged
-answers are 52\% correct vs 73\% for unflagged ones, so the flags are a useful warning signal; repetition loops (7 empty answers) disappeared.
-\end{itemize}
-\textbf{Didn't work / pitfalls.}
-\begin{itemize}
-\item \emph{Removing the company name from queries} (it is in every chunk, so it looked like noise) cut R@5 from .607 to .513:
-financial statements print the company name in their titles (58\% of metrics-question gold chunks vs 20\% overall).
-\item The first version's checker was itself wrong: free-text \texttt{source} fields were unreadable to it, and a unit-blind math check overwrote correct
-answers (``\$8.738 billion'' replaced by 8,738). Prompt wording (\texttt{Use "" for formula}) triggered degenerate loops.
-\item Remaining failures (47): 30 have the evidence in context but the reasoning or extraction is wrong (wrong year column, an invented input,
-a contestable judgement such as ``is 3M capital-intensive?''); 17 are retrieval misses. Citation precision is only 58\%.
-\end{itemize}
-\textbf{With more time.}
-\begin{itemize}
-\item \emph{Iterative retrieval}: when the model refuses, search again using what it says is missing, or use a larger $k$ (AmEx, rank 12).
-\item \emph{Held-out evaluation}: the dictionary and parser fixes were developed on these same 150 questions, so the
-numbers are optimistic. I would tune on one split and report on another, and check the judge against human labels
-(a 20-answer review sheet is prepared).
-\item \emph{Cell-level grounding for tables}: select the row and column before reading values, to stop wrong-year
-errors; retrieve whole statements for ratio questions that need two of them.
-\item Self-consistency (sample several answers and take the majority), OCR for image-only pages, and a stricter
-numeric judge (precision-aware).
+\item \textbf{Table-aware parsing.} Recovering column headers raised R@5 from .707 to .747 ($p=.03$) and gave statements back their
+year columns: Costco's total assets went from ``not provided'' to \$59,268M, and AMCOR's restructuring table rose from rank 64 to 2.
+\item \textbf{Hybrid retrieval.} BM25 and dense find different pages: only 35\% of questions have a gold page in both top-5 lists,
+and 38\% in only one. Fusion and the later steps recover most of these, and find a gold page for 53\% of the questions neither
+baseline had in its top 5.
+\item \textbf{Query expansion for metrics.} The metric dictionary was the largest single gain (+9 pts R@5, $p<.001$); metrics questions
+reach R@5 .96 and 82\% accuracy.
+\item \textbf{Checking the model in code.} Restricting sources to block ids, recomputing arithmetic and verifying inputs made
+provenance usable and the flags informative (flagged answers are 52\% correct vs 73\% unflagged). Field-length limits removed the
+repetition loops that left 7 answers empty.
 \end{itemize}
 
-\clearpage
-\appendix
-\sect{Appendix A\quad All 150 answers with provenance}
-{\small Our final answer, the cited PDF page (1-based) with its section and the supporting row or sentence chosen
-from the cited passage (the passage whose numbers the model used comes first), the gold evidence page(s), and the
-judge's label. Answers are truncated here; \texttt{answers\_with\_provenance.csv} has the full text.}\par\vspace{4pt}
-\input{appendix_answers}
+\sect{3\quad What didn't}
+\begin{itemize}
+\item \textbf{Removing the company name from queries} (it occurs in every chunk, so it looked like noise) cut R@5 from .607 to .513:
+statements print the company name in their titles.
+\item \textbf{The reranker on its own} pushed number-heavy tables down (metrics R@5 .84$\to$.76); only as one fusion vote does it help,
+mainly at the top ranks (MRR $p=.006$). \textbf{HyDE} added 4 pts R@5, but that is not significant on 150 questions ($p=.11$).
+\item \textbf{The first answer checker was itself wrong}: it could not read free-text sources and overwrote correct answers
+(``\$8.738 billion'' became 8,738). A prompt line (\texttt{Use "" for formula}) caused degenerate output loops.
+\item \textbf{Remaining errors are mostly generation.} Of 47 failures, 30 had a gold page in context: wrong year column,
+an invented input, or a contestable judgement (``is 3M capital-intensive?''); 17 were retrieval misses, such as AmEx's
+``Card Member retention remained high'' ranked 12th, just outside the top 8. With a gold page in context the system is right 76\%
+of the time, and 37\% without, because figures often repeat on pages FinanceBench does not list as gold.
+\end{itemize}
+
+\sect{4\quad What I would change with more time}
+\begin{itemize}
+\item \textbf{Held-out evaluation.} The dictionary and parser fixes were developed on these same 150 questions, so the numbers are
+optimistic; I would tune on one split and report on another, and check the judge against human labels.
+\item \textbf{Iterative retrieval.} When the model refuses or a check fails, search again using what it says is missing, or widen $k$.
+\item \textbf{Cell-level table grounding.} Select the row and column before reading a value, to stop wrong-year errors, and retrieve
+whole statements for ratios that need two of them.
+\item \textbf{Self-consistency and OCR.} Sample several answers and take the majority; OCR image-only pages.
+\end{itemize}
 
 \end{document}

@@ -1,7 +1,7 @@
 """Part 5: answer generation with provenance.
 
 Usage:
-    python answer.py                       # all 150 questions, top-8 chunks of runs/rw_final.jsonl
+    python answer.py                       # all 150 questions, top-8 chunks of runs/hy_final.jsonl (the final system)
     python answer.py --limit 5             # quick test
     python answer.py --ids financebench_id_03029 --k 10
     LLM_PROVIDER=vllm LLM_MODEL=Qwen/Qwen3-32B python answer.py      (see llm.py for providers)
@@ -383,7 +383,7 @@ def answer_question(llm, q, run_row, k):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", default="rw_final", help="saved retrieval run to answer from")
+    ap.add_argument("--run", default="hy_final", help="saved retrieval run to answer from")
     ap.add_argument("--k", type=int, default=8, help="context blocks per question")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--ids", nargs="*")

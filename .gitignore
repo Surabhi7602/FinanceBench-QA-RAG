@@ -1,0 +1,24 @@
+# OS / Python
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
+
+# FinanceBench data: clone https://github.com/patronus-ai/financebench into ./financebench-main
+financebench-main/
+
+# Regenerable artifacts (parse.py, index.py, llm.py cache)
+qa_system/artifacts/chunks/
+qa_system/artifacts/pages/
+qa_system/artifacts/index/
+qa_system/artifacts/llm_cache/
+
+# PACE job logs, LaTeX build files
+logs/
+qa_system/logs/
+report/*.aux
+report/*.log
+report/*.out
+report/*.fls
+report/*.fdb_latexmk
+report/*.synctex.gz
