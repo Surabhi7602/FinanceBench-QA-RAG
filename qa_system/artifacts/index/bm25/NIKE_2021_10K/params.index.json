@@ -6,7 +6,7 @@
     "idf_method": "lucene",
     "dtype": "float32",
     "int_dtype": "int32",
-    "num_docs": 751,
+    "num_docs": 744,
     "version": "0.3.17",
     "backend": "numpy"
 }

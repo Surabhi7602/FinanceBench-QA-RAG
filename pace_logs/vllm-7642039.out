@@ -1,0 +1,31 @@
+---------------------------------------
+Begin Slurm Prolog: Dec-08-2026 12:23:30
+Job ID:    7642039
+User ID:   sshetty72
+Account:   coc
+Job name:  fbqa-hyde
+Partition: ice-gpu
+QOS:       coc-ice
+---------------------------------------
+[12:23:31] node atl1-1-03-012-18-0.pace.gatech.edu, GPU: NVIDIA H100 80GB HBM3, 81559 MiB
+[12:23:31] starting vLLM: Qwen/Qwen3-32B (max_len 20480, gpu_util 0.95)
+vLLM server died; see logs/vllm-server-7642039.log
+W1208 12:28:50.918000 3568848 torch/_opaque_base.py:6] torch._opaque_base is deprecated, use torch._custom_class_base instead
+W1208 12:28:50.923000 3568848 torch/_library/opaque_object.py:288] register_opaque_type is deprecated, use register_custom_class instead
+W1208 12:28:50.924000 3568848 torch/_library/opaque_object.py:211] typ='value' is deprecated, use typ='constant' instead
+usage: vllm serve [model_tag] [options]
+vllm serve: error: argument --structured-outputs-config: 1 validation error for StructuredOutputsConfig
+  Value error, disable_any_whitespace is only supported for xgrammar and guidance backends. [type=value_error, input_value={'disable_any_whitespace': True}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/value_error
+---------------------------------------
+Begin Slurm Epilog: Dec-08-2026 12:32:51
+Job ID:        7642039
+User ID:       sshetty72
+Account:       coc
+Job name:      fbqa-hyde
+Resources:     cpu=8,gres/gpu:h100=1,mem=64G,node=1
+Rsrc Used:     cput=01:14:56,vmem=0,walltime=00:09:22,mem=1397M,energy_used=0
+Partition:     ice-gpu
+QOS:           coc-ice
+Nodes:         atl1-1-03-012-18-0
+---------------------------------------

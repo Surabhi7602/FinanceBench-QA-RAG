@@ -1,0 +1,7 @@
+W1208 12:28:50.918000 3568848 torch/_opaque_base.py:6] torch._opaque_base is deprecated, use torch._custom_class_base instead
+W1208 12:28:50.923000 3568848 torch/_library/opaque_object.py:288] register_opaque_type is deprecated, use register_custom_class instead
+W1208 12:28:50.924000 3568848 torch/_library/opaque_object.py:211] typ='value' is deprecated, use typ='constant' instead
+usage: vllm serve [model_tag] [options]
+vllm serve: error: argument --structured-outputs-config: 1 validation error for StructuredOutputsConfig
+  Value error, disable_any_whitespace is only supported for xgrammar and guidance backends. [type=value_error, input_value={'disable_any_whitespace': True}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/value_error

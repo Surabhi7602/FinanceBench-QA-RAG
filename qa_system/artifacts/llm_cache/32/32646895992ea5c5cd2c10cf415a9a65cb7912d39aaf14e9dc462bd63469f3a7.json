@@ -1,0 +1,1 @@
+{"payload": {"model": "qwen3:0.6b", "messages": [{"role": "user", "content": "What is 17*3? Reply with just the number."}], "temperature": 0.0, "max_tokens": 4096}, "content": "51"}

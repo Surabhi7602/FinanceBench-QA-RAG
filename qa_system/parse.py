@@ -29,6 +29,8 @@ MIN_WORDS = 40          # text blocks shorter than this get merged with the next
 MAX_WORDS = 300         # longer text gets split on sentence boundaries (~400 tokens, fits a 512-token encoder)
 TABLE_MAX_CHARS = 1800  # long tables are split into row groups of roughly this size, header repeated
 TITLE_LOOKBACK = 90     # points above a table in which we look for its title / units line
+HEADER_LOOKUP = 60      # points above a ruled table in which unruled column headers may sit
+HEADER_GAP = 14         # a vertical gap larger than this ends the column-header band
 
 # ---------------------------------------------------------------------------
 # Small text helpers
@@ -180,12 +182,12 @@ def clean_table_rows(rows):
         return []
     keep = [j for j in range(max(map(len, rows))) if any(j < len(r) and r[j] for r in rows)]
     rows = [[r[j] if j < len(r) else "" for j in keep] for r in rows]
-    # Merge neighbouring columns that never both hold text in the same row (header in one column,
-    # numbers in the next) -> removes the alternating empty columns without losing any cell.
+    # Merge neighbouring columns that never both hold *different* text in the same row (header in one
+    # column, numbers in the next) -> removes the alternating empty columns without losing any cell.
     # Column 0 holds the row labels and is never merged, so year headers stay above their values.
     j = 2
     while j < len(rows[0]):
-        if not any(r[j - 1] and r[j] for r in rows):
+        if not any(r[j - 1] and r[j] and r[j - 1] != r[j] for r in rows):
             rows = [r[:j - 1] + [r[j - 1] or r[j]] + r[j + 1:] for r in rows]
         else:
             j += 1
@@ -209,6 +211,57 @@ def table_title(blocks, tbbox):
     return " | ".join(lines[-3:])
 
 
+LABEL_RE = re.compile(r"[A-Za-z]{2,}|(19|20)\d\d")
+
+
+def has_column_labels(raw):
+    """True if the first two rows label any value column (a word or a year outside column 0)."""
+    return any(c and LABEL_RE.search(c) for r in raw[:2] for c in r[1:])
+
+
+def recover_header(lines, t, raw):
+    """PyMuPDF finds tables by their ruling lines, so column headers printed *above* the ruled area
+    ("Employee Costs", "August 29, 2021", "2022") are left out of the table. Collect the short lines
+    just above the table, stop at a gap, a sentence/caption or a centred title, and assign each line
+    to the value column it sits over (lines spanning several columns go to all of them).
+    Returns (raw rows with a header row prepended, top y of the header band) or (raw, None)."""
+    ncol = len(raw[0])
+    rng = [[1e9, -1e9] for _ in range(ncol)]           # x-extent of each raw grid column
+    for row in t.rows:
+        for j, cell in enumerate(row.cells[:ncol]):
+            if cell:
+                rng[j] = [min(rng[j][0], cell[0]), max(rng[j][1], cell[2])]
+    # columns holding values (not just '$' fragments), so a header never lands in a '$' column
+    data = [j for j in range(ncol) if rng[j][0] < rng[j][1] and
+            (j == 0 or any(r[j] and clean_line(r[j]) not in CURRENCY for r in raw))]
+    if len(data) < 2 or data[0] != 0:
+        return raw, None
+    centre = lambda j: (rng[j][0] + rng[j][1]) / 2
+    first_val = min(rng[j][0] for j in data[1:])
+    top, x0, x1 = t.bbox[1], t.bbox[0], t.bbox[2]
+    cand = [(l["bbox"], clean_line(l["text"])) for l in lines
+            if top - HEADER_LOOKUP <= l["bbox"][1] and l["bbox"][3] <= top + 2
+            and l["bbox"][2] > x0 and l["bbox"][0] < x1]
+    band, edge = [], top
+    for (lx0, ly0, lx1, ly1), text in sorted(cand, key=lambda c: -c[0][3]):    # walk upward
+        centred_title = (lx0 + lx1) / 2 < first_val and lx0 > rng[0][0] + 20
+        if (not text or edge - ly1 > HEADER_GAP or lx1 - lx0 > 0.5 * (x1 - x0)
+                or text.endswith(":") or centred_title or JUNK_LINE_RE.match(text)):
+            break
+        band.append(((lx0, ly0, lx1, ly1), text))
+        edge = min(edge, ly0)
+    head = [[] for _ in range(ncol)]
+    for (lx0, ly0, lx1, ly1), text in sorted(band, key=lambda c: (c[0][1], c[0][0])):
+        hits = [j for j in data[1:] if lx0 - 3 <= centre(j) <= lx1 + 3]
+        hits = hits or [min(data, key=lambda j: abs(centre(j) - (lx0 + lx1) / 2))]
+        for j in hits:
+            head[j].append(text)
+    header = [" ".join(h) for h in head]
+    if sum(bool(header[j]) for j in data[1:]) < min(2, len(data) - 1):
+        return raw, None
+    return [header] + raw, edge
+
+
 def extract_tables(page):
     """Detect tables, keep only real ones (>=2x2 with numbers), return cleaned tables with title & units."""
     try:
@@ -216,10 +269,14 @@ def extract_tables(page):
     except Exception:
         return []
     tables = []
+    lines = [l for b in page_blocks(page) for l in b["lines"]]
     for t in found:
         raw = t.extract()
         if t.header and t.header.external:          # header row sits outside the table bbox
             raw = [[None if re.fullmatch(r"Col\d+", n or "") else n for n in t.header.names]] + raw
+        header_top = None
+        if raw and not has_column_labels(raw):
+            raw, header_top = recover_header(lines, t, raw)
         rows = clean_table_rows(raw)
         if len(rows) < 2 or len(rows[0]) < 2:
             continue
@@ -231,7 +288,10 @@ def extract_tables(page):
         in_area = number_set(page.get_text("text", clip=t.bbox))
         in_rows = number_set(" ".join(c for r in rows for c in r))
         lossy = bool(in_area - in_rows)
-        tables.append({"bbox": tuple(t.bbox), "rows": rows, "lossy": lossy,
+        bbox = tuple(t.bbox) if header_top is None else (t.bbox[0], header_top, t.bbox[2], t.bbox[3])
+        # the bbox grows to cover the recovered header, so those lines are removed from the text
+        # and the title is looked for above the header band
+        tables.append({"bbox": bbox, "rows": rows, "lossy": lossy, "header_recovered": header_top is not None,
                        "units": find_units(" ".join(rows[0])) or find_units(" ".join(rows[1]))})
     return tables
 
@@ -258,6 +318,15 @@ def table_chunks(table):
 # ---------------------------------------------------------------------------
 # Sub-step 4: section tracking
 # ---------------------------------------------------------------------------
+UNITS_LINE_RE = re.compile(r"^\(?\s*(\$|u\.s\.|dollars|amounts|in)\b.*\b(millions|thousands|billions)\b", re.I)
+
+
+def heading_like(t):
+    """A subheading starts with a capital or digit and is not a units line such as '(In millions)'
+    or a sentence fragment ('balance sheets under other current liabilities.')."""
+    return bool(t) and (t[0].isupper() or t[0].isdigit()) and not UNITS_LINE_RE.match(t)
+
+
 class SectionTracker:
     """Keeps a two-level path: 10-K Item (level 1) ::: latest subheading (level 2)."""
 
@@ -275,13 +344,14 @@ class SectionTracker:
                     self.item = f"Item {m.group(1).upper()}. {m.group(2).rstrip('.')}".strip().rstrip(". ")
                     self.sub, hit = None, True
         for t, _ in lines[:3]:   # statement titles / notes are often line 2 under the company name
-            if (STATEMENT_RE.match(t) or NOTE_RE.match(t)) and n_words(t) <= 15:
+            if ((STATEMENT_RE.match(t) or NOTE_RE.match(t)) and n_words(t) <= 15
+                    and heading_like(t) and not t.endswith(".")):
                 self.sub = t[:100]
                 return True
         if hit:
             return True
         if (lines[0][1] and 1 <= n_words(first) <= 12 and not first.endswith((".", ",", ";"))
-                and not re.fullmatch(r"[\d\W]+", first)):
+                and not re.fullmatch(r"[\d\W]+", first) and heading_like(first)):
             self.sub = first[:100]
             return True
         return False

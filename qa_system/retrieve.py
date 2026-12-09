@@ -22,6 +22,8 @@ def run_retriever(name, search_fn, questions):
     rows = []
     t0 = time.time()
     for q in questions:
+        # Not search_query(q): dropping the company name lowered R@5 0.607 -> 0.513, because the primary
+        # statements print the company name in their titles (58% of metrics gold-page chunks vs 20% overall).
         res = search_fn(q["doc_name"], q["question"], TOP_K)
         rows.append({"financebench_id": q["financebench_id"], "doc_name": q["doc_name"],
                      "question": q["question"], "results": [[cid, round(s, 6)] for cid, s in res]})

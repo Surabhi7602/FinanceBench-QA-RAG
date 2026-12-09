@@ -1,0 +1,45 @@
+---------------------------------------
+Begin Slurm Prolog: Dec-09-2026 07:01:23
+Job ID:    7656237
+User ID:   sshetty72
+Account:   coc
+Job name:  fbqa-answer-v2
+Partition: ice-gpu
+QOS:       coc-ice
+---------------------------------------
+[07:01:23] node atl1-1-03-013-8-0.pace.gatech.edu, GPU: NVIDIA H100 80GB HBM3, 81559 MiB
+[07:01:23] starting vLLM: Qwen/Qwen3-32B (max_len 20480, gpu_util 0.95)
+[07:09:54] vLLM ready
+[07:09:54] running: python answer.py --run hy_final --workers 16 --out Qwen-Qwen3-32B__hy_final__v2
+LLM(vllm, Qwen/Qwen3-32B, http://localhost:8000/v1) | run=hy_final k=8 | 150 questions, 16 workers
+  10/150 (48s)
+  20/150 (76s)
+  30/150 (102s)
+  40/150 (124s)
+  50/150 (147s)
+  60/150 (168s)
+  70/150 (197s)
+  80/150 (234s)
+  90/150 (270s)
+  100/150 (310s)
+  110/150 (371s)
+  120/150 (397s)
+  130/150 (424s)
+  140/150 (453s)
+  150/150 (689s)
+
+wrote answers/Qwen-Qwen3-32B__hy_final__v2.jsonl in 689s
+cited a gold page: 105/150 (70.0%)   flagged: 31/150   confidence: {'high': 133, 'medium': 3, 'low': 14}
+[07:21:25] done
+---------------------------------------
+Begin Slurm Epilog: Dec-09-2026 07:21:26
+Job ID:        7656237
+User ID:       sshetty72
+Account:       coc
+Job name:      fbqa-answer-v2
+Resources:     cpu=8,gres/gpu:h100=1,mem=64G,node=1
+Rsrc Used:     cput=02:40:24,vmem=0,walltime=00:20:03,mem=52486148K,energy_used=0
+Partition:     ice-gpu
+QOS:           coc-ice
+Nodes:         atl1-1-03-013-8-0
+---------------------------------------
