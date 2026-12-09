@@ -108,9 +108,9 @@ Correct \& cites gold & 40.7\% & \textbf{56.7\%}\\\bottomrule
 \noindent\begin{minipage}{\linewidth}
 \textbf{Examples from the spreadsheet} (pages are 1-based PDF pages).\\[2pt]
 {\small
-\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.7cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{7.4cm}p{1.2cm}@{}}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.5cm}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}p{6.6cm}p{1.2cm}@{}}
 \toprule
-Question & Our answer & Provenance (cited page, section, supporting passage) & Judge\\\midrule
+Question & Our answer & Provenance (page, section, passage) & Judge\\\midrule
 3M FY2018 capex (from the cash flow statement) & \$1,577 million & p.60, Consolidated Statement of Cash Flows: ``Purchases of property, plant and equipment (PP\&E) \textbar{} (1,577) \textbar{} \ldots'' (gold p.60) & correct\\
 Nature \& purpose of AMCOR's restructuring liability, Q2 FY2023 & \$81M employee costs, \$2M fixed assets, \$10M other, of \$93M & p.15, Note 6 -- Restructuring: ``Liability balance at December 31, 2022 \textbar{} \$81 \textbar{} \$2 \textbar{} \$10 \textbar{} \$93'' (gold p.15) & correct\\
 Did American Express retain card members in 2022? & ``The provided context does not include specific data on American Express's card member retention\ldots'' & none: the gold sentence (p.45, ``Card Member retention remained high'') was in the 18th passage, outside the 8 the model reads & refusal\\\bottomrule
@@ -124,14 +124,13 @@ headers a table is a grid of unlabeled numbers that neither retrieval nor the LL
 example, the table answering a question on AMCOR's restructuring liability rose from 64th to 2nd in the ranking once its
 column names (``Employee Costs'', ``Fixed Asset Related Costs'') were recovered.
 \item \textbf{Hybrid retrieval.} BM25 and dense find different pages: only 35\% of questions have a gold page in both top-5 lists,
-and 38\% in only one. Fusion and the later steps recover most of these, and find a gold page for 53\% of the questions neither
-baseline had in its top 5.
+and 38\% in only one. The full pipeline finds a gold page for 53\% of the questions neither had.
 \item \textbf{Query expansion for metrics.} The metric dictionary was the largest single gain (+9 pts R@5); metrics questions
 reach R@5 .96 and 82\% accuracy.
 \item \textbf{Checking the model's work in code.} The model must say which passage each number came from; code then confirms
 the number really appears in that passage and redoes the arithmetic itself, instead of trusting the model's math. Answers that
 fail a check are flagged, and the flags are a useful warning: flagged answers were right 52\% of the time, unflagged ones 73\%.
-The model fills in a fixed answer form (answer, numbers used, formula, citations); in the first version it sometimes got stuck
+The model fills in a fixed answer form; in the first version it sometimes got stuck
 repeating the same text inside one field until it ran out of output space (a prompt line, \texttt{Use "" for formula}, made this worse), so the form was never finished and 7 questions got
 no answer. Setting a maximum length for each field, enforced while the model writes, stopped this.
 \end{itemize}
@@ -141,8 +140,7 @@ no answer. Setting a maximum length for each field, enforced while the model wri
 \item \textbf{Removing the company name from queries.} Each question searches only its own company's filing, so the name
 (``American Express'') cannot tell chunks apart, and it seemed to pull searches toward cover pages and boilerplate that
 repeat it rather than toward the actual answer. Dropping it made things worse (measured on the earlier parse: RRF R@5 .607$\to$.513, metrics questions
-.84$\to$.48): financial statements carry the company name in their titles (``3M Company and Subsidiaries -- Consolidated
-Statement of Cash Flows''), so the name was helping find exactly the tables that numeric questions need.
+.84$\to$.48): financial statements carry the company name in their titles, so the name was helping find exactly the tables that numeric questions need.
 \item \textbf{The reranker on its own} pushed number-heavy tables down (on the earlier parse, metrics R@5 .84$\to$.76); only as one fusion vote does it help,
 mainly at the top ranks (MRR $p=.006$). \textbf{HyDE} added 4 pts R@5, but that is not significant on 150 questions ($p=.11$).
 \item \textbf{The first answer checker was itself wrong}: it could not read free-text sources and overwrote correct answers
@@ -160,6 +158,9 @@ optimistic; I would tune on one split and report on another, and check the judge
 \item \textbf{Iterative retrieval.} When the model refuses or a check fails, search again using what it says is missing, or widen $k$.
 \item \textbf{Cell-level table grounding.} Select the row and column before reading a value, to stop wrong-year errors, and retrieve
 whole statements for ratios that need two of them.
+\item \textbf{Sharper input checks.} The check that each number used appears in its cited passage compares exactly, so
+``90\%'' written as 0.9, or a number the model derived itself, raises false alarms; allowing unit conversions and checking
+derived inputs through their formula would leave the flag only on invented or misread numbers.
 \end{itemize}
 
 \end{document}
