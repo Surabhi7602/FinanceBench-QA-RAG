@@ -76,7 +76,7 @@ flowchart LR
 **Parsing.** PyMuPDF reads each page with positions and fonts. Tables are detected, cleaned (`$`/`%` fragments
 merged into their numbers, split columns merged, the label column never merged so years stay above their values) and
 stored as Markdown with their title and units; long tables are split with the header row repeated. Column headers
-printed *above* a table's ruled area are recovered and assigned to the value columns they sit over (unlabeled tables
+printed *above* a table's ruled area are recovered and assigned to the value columns they sit over (unlabeled multi-column tables
 fell from 1,415 to 71). A chunk never crosses a page, so every chunk has exactly one page for provenance, and each
 carries a section path (10-K item ::: statement or note title). Details: [`docs/parsing.md`](docs/parsing.md).
 
@@ -204,7 +204,7 @@ The saved runs, answers and judgements are committed, so you can rerun the evalu
 - **Doing arithmetic and input checks in code:** flagged answers are 52% correct, against 73% for unflagged ones.
 
 **Didn't work:**
-- **Removing the company name from queries** cut R@5 from .607 to .513, because statement titles contain it.
+- **Removing the company name from queries** cut RRF R@5 from .607 to .513 (measured on the earlier parse), because statement titles contain it.
 - **The reranker on its own** demoted number-heavy tables.
 - **HyDE's** +4 points R@5 is not significant on 150 questions.
 

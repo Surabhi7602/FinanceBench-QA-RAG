@@ -64,5 +64,5 @@ the PDF text layer itself.
 
 **Results (84 filings, final parse with column-header recovery, ~14 min):** 71,014 chunks (62,833 text,
 8,181 table). Column-header recovery: unruled headers printed above PyMuPDF's ruled table area are assigned
-to the value columns they sit over, so tables without column labels fell from 1,415 to 71 (on gold pages
+to the value columns they sit over, so multi-column tables (3+ columns) without column labels fell from 1,415 to 71 of 6,377 (on gold pages
 from 58 to 2). Gold evidence: every gold page has chunks; `page_cov` 0.979, `best_cov` 0.870, `num_recall` 0.995.

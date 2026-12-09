@@ -20,20 +20,20 @@
 \begin{document}
 
 {\LARGE\bfseries FinanceBench QA with Provenance}\par\vspace{2pt}
-{\large Table-aware parsing, hybrid retrieval with query expansion, and verified generation}\par\vspace{3pt}
-{\small Free, open models only: answers by Qwen3-32B served with vLLM on Georgia Tech PACE ICE (one H100/H200), graded by
+\vspace{3pt}
+{\small Answers by Qwen3-32B served with vLLM on Georgia Tech PACE ICE (one H100/H200), graded by
 gpt-oss-120b. Code: \url{https://github.com/Surabhi7602/FinanceBench-QA-RAG}.}
 
 \vspace{4pt}
 \fbox{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\small
 \textbf{Answers with provenance for all 150 questions:} \href{\sheeturl}{Google Sheet} (\url{\sheeturl}).
-One row per question: our answer, the cited PDF page(s) with a link that opens the filing at that page, the section and full
+One row per question: our answer, the cited PDF page(s) with a link that opens the filing at the first cited page, the section and full
 supporting passage or table, the gold answer and page(s), the judge's label and the automatic-check flags.}}
 
 \vspace{3pt}
 \textbf{Result.} On the 150 open-source FinanceBench questions the system answers \textbf{68.7\%} correctly (103/150; 4.7\%
-refusals), and \textbf{56.7\%} are both correct and cite a gold evidence page. A gold page is among the 8 passages
-the LLM reads for 82\% of questions. A first end-to-end version scored 55.3\% (the gain is significant: paired bootstrap, $p<.001$).
+refusals), and \textbf{56.7\%} are both correct and cite a gold evidence page. The LLM reads the top 8 retrieved passages for each question; for 82\% of questions at least one of them
+comes from a gold evidence page. A first end-to-end version scored 55.3\%.
 
 \sect{1\quad System design}
 \begin{center}
@@ -62,16 +62,17 @@ the LLM reads for 82\% of questions. A first end-to-end version scored 55.3\% (t
 \textbf{Parsing.} PyMuPDF reads each page with positions and fonts. Tables are detected, cleaned (\$ and \% fragments
 merged into their numbers, split columns merged) and stored as Markdown with their title and units; long tables are split
 with the header row repeated. PyMuPDF finds tables by their ruling lines, so column headers printed above the ruled area
-were lost (22\% of tables had no column labels); a header-recovery step assigns the lines just above a table to the
-value columns they sit over, leaving 71 of 8{,}181 tables unlabeled. Text becomes 40--300 word chunks that never cross a page,
+were lost (22\% of multi-column tables had no column labels); a header-recovery step assigns the lines just above a table to the
+value columns they sit over, leaving 71 of 6{,}377 multi-column tables unlabeled. Text becomes 40--300 word chunks that never cross a page,
 so every chunk has one exact page, and each carries its section path (10-K item, statement or note title).
 99.5\% of the numbers in the gold evidence appear in our chunks.
 
-\textbf{Retrieval.} Each question searches only its own filing. BM25 (finance-aware tokenizer: 1{,}577$\to$1577,
-FY2018 kept whole) and dense retrieval (\texttt{bge-base-en-v1.5}) are run for the question and two expansions: a
+\textbf{Retrieval.} Each question searches only its own filing. BM25 (with a finance-aware tokenizer) and dense retrieval (\texttt{bge-base-en-v1.5}) are run for the question and two expansions: a
 \emph{metric dictionary} that turns a metric into the statements and line items of its formula (``quick ratio'' $\to$
-current assets, inventories, current liabilities), and \emph{HyDE}, a short filing-style passage the LLM writes for the question
-(numbers masked; it never sees the documents). All rankings are fused with reciprocal rank fusion, the top 50 are rescored
+current assets, inventories, current liabilities), and \emph{HyDE}: before searching, the LLM writes a short made-up passage worded the way the filing would
+answer the question (for American Express: ``The Company's ability to retain card members was supported by\ldots''),
+which is added as an extra search query. It is written
+without seeing the filing and its numbers are replaced by X, so it only steers the search and is never used as an answer. All rankings are fused with reciprocal rank fusion, the top 50 are rescored
 by the cross-encoder \texttt{bge-reranker-v2-m3}, and the reranker counts as one vote in a final fusion with BM25 and dense.
 
 \textbf{Generation and provenance.} The top 8 chunks are shown to Qwen3-32B as blocks [C1]--[C8]. A JSON schema enforced by vLLM
@@ -112,35 +113,43 @@ Correct \& cites gold & 40.7\% & \textbf{56.7\%}\\\bottomrule
 Question & Our answer & Provenance (cited page, section, supporting passage) & Judge\\\midrule
 3M FY2018 capex (from the cash flow statement) & \$1,577 million & p.60, Consolidated Statement of Cash Flows: ``Purchases of property, plant and equipment (PP\&E) \textbar{} (1,577) \textbar{} \ldots'' (gold p.60) & correct\\
 Nature \& purpose of AMCOR's restructuring liability, Q2 FY2023 & \$81M employee costs, \$2M fixed assets, \$10M other, of \$93M & p.15, Note 6 -- Restructuring: ``Liability balance at December 31, 2022 \textbar{} \$81 \textbar{} \$2 \textbar{} \$10 \textbar{} \$93'' (gold p.15) & correct\\
-Did American Express retain card members in 2022? & ``cannot be determined from the context'' & none: the gold sentence (p.45, ``Card Member retention remained high'') ranked 12th, outside the top 8 & refusal\\\bottomrule
+Did American Express retain card members in 2022? & ``The provided context does not include specific data on American Express's card member retention\ldots'' & none: the gold sentence (p.45, ``Card Member retention remained high'') was in the 18th passage, outside the 8 the model reads & refusal\\\bottomrule
 \end{tabular}}
 \end{minipage}
 
 \sect{2\quad What worked}
 \begin{itemize}
-\item \textbf{Table-aware parsing.} Recovering column headers raised R@5 from .707 to .747 ($p=.03$) and gave statements back their
-year columns: Costco's total assets went from ``not provided'' to \$59,268M, and AMCOR's restructuring table rose from rank 64 to 2.
+\item \textbf{Table-aware parsing.} Re-parsing with column-header recovery (plus section-heading and column-merging fixes) raised R@5 from .707 to .747 ($p=.03$). Without its
+headers a table is a grid of unlabeled numbers that neither retrieval nor the LLM can match to a year or line item; for
+example, the table answering a question on AMCOR's restructuring liability rose from 64th to 2nd in the ranking once its
+column names (``Employee Costs'', ``Fixed Asset Related Costs'') were recovered.
 \item \textbf{Hybrid retrieval.} BM25 and dense find different pages: only 35\% of questions have a gold page in both top-5 lists,
 and 38\% in only one. Fusion and the later steps recover most of these, and find a gold page for 53\% of the questions neither
 baseline had in its top 5.
-\item \textbf{Query expansion for metrics.} The metric dictionary was the largest single gain (+9 pts R@5, $p<.001$); metrics questions
+\item \textbf{Query expansion for metrics.} The metric dictionary was the largest single gain (+9 pts R@5); metrics questions
 reach R@5 .96 and 82\% accuracy.
-\item \textbf{Checking the model in code.} Restricting sources to block ids, recomputing arithmetic and verifying inputs made
-provenance usable and the flags informative (flagged answers are 52\% correct vs 73\% unflagged). Field-length limits removed the
-repetition loops that left 7 answers empty.
+\item \textbf{Checking the model's work in code.} The model must say which passage each number came from; code then confirms
+the number really appears in that passage and redoes the arithmetic itself, instead of trusting the model's math. Answers that
+fail a check are flagged, and the flags are a useful warning: flagged answers were right 52\% of the time, unflagged ones 73\%.
+The model fills in a fixed answer form (answer, numbers used, formula, citations); in the first version it sometimes got stuck
+repeating the same text inside one field until it ran out of output space (a prompt line, \texttt{Use "" for formula}, made this worse), so the form was never finished and 7 questions got
+no answer. Setting a maximum length for each field, enforced while the model writes, stopped this.
 \end{itemize}
 
 \sect{3\quad What didn't}
 \begin{itemize}
-\item \textbf{Removing the company name from queries} (it occurs in every chunk, so it looked like noise) cut R@5 from .607 to .513:
-statements print the company name in their titles.
-\item \textbf{The reranker on its own} pushed number-heavy tables down (metrics R@5 .84$\to$.76); only as one fusion vote does it help,
+\item \textbf{Removing the company name from queries.} Each question searches only its own company's filing, so the name
+(``American Express'') cannot tell chunks apart, and it seemed to pull searches toward cover pages and boilerplate that
+repeat it rather than toward the actual answer. Dropping it made things worse (measured on the earlier parse: RRF R@5 .607$\to$.513, metrics questions
+.84$\to$.48): financial statements carry the company name in their titles (``3M Company and Subsidiaries -- Consolidated
+Statement of Cash Flows''), so the name was helping find exactly the tables that numeric questions need.
+\item \textbf{The reranker on its own} pushed number-heavy tables down (on the earlier parse, metrics R@5 .84$\to$.76); only as one fusion vote does it help,
 mainly at the top ranks (MRR $p=.006$). \textbf{HyDE} added 4 pts R@5, but that is not significant on 150 questions ($p=.11$).
 \item \textbf{The first answer checker was itself wrong}: it could not read free-text sources and overwrote correct answers
-(``\$8.738 billion'' became 8,738). A prompt line (\texttt{Use "" for formula}) caused degenerate output loops.
+(``\$8.738 billion'' became 8,738).
 \item \textbf{Remaining errors are mostly generation.} Of 47 failures, 30 had a gold page in context: wrong year column,
-an invented input, or a contestable judgement (``is 3M capital-intensive?''); 17 were retrieval misses, such as AmEx's
-``Card Member retention remained high'' ranked 12th, just outside the top 8. With a gold page in context the system is right 76\%
+an invented input, or a contestable judgement (``is 3M capital-intensive?''); 17 were retrieval misses, such as American Express's
+``Card Member retention remained high'', whose passage ranked 18th, outside the 8 the model reads. With a gold page in context the system is right 76\%
 of the time, and 37\% without, because figures often repeat on pages FinanceBench does not list as gold.
 \end{itemize}
 
@@ -151,7 +160,6 @@ optimistic; I would tune on one split and report on another, and check the judge
 \item \textbf{Iterative retrieval.} When the model refuses or a check fails, search again using what it says is missing, or widen $k$.
 \item \textbf{Cell-level table grounding.} Select the row and column before reading a value, to stop wrong-year errors, and retrieve
 whole statements for ratios that need two of them.
-\item \textbf{Self-consistency and OCR.} Sample several answers and take the majority; OCR image-only pages.
 \end{itemize}
 
 \end{document}
